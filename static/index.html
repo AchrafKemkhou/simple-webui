@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <script>try{document.documentElement.dataset.theme=(JSON.parse(localStorage.getItem("ollama-chat-ui-settings"))||{}).theme||"system"}catch(e){document.documentElement.dataset.theme="system"}</script>
+  <title>Simple WebUI</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github-dark.min.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+</head>
+<body class="locked">
+<div class="app" id="app">
+  <div class="backdrop" id="backdrop"></div>
+
+  <aside class="sidebar" id="sidebar" aria-label="Chat history">
+    <div class="side-inner">
+      <div class="side-head">
+        <div class="brand"><span>Simple WebUI</span></div>
+        <div class="side-head-actions">
+          <button id="searchToggle" class="icon-btn" title="Search chats" aria-label="Search chats" aria-expanded="false"><span data-icon="search"></span></button>
+          <button id="sidebarClose" class="icon-btn" title="Hide history (Ctrl+B)" aria-label="Hide history"><span data-icon="sidebar"></span></button>
+        </div>
+      </div>
+      <div class="side-tools">
+        <button id="resourcesBtn" class="ghost-btn resources-trigger" title="System resource usage" aria-label="System resource usage"><span data-icon="activity"></span><span class="ghost-label">Resources</span></button>
+      </div>
+      <button id="newChat" class="new-chat"><span data-icon="plus"></span><span>New chat</span></button>
+      <label id="searchBox" class="search" hidden>
+        <span data-icon="search"></span>
+        <input id="searchInput" type="search" placeholder="Search chats" autocomplete="off" aria-label="Search chats">
+      </label>
+      <nav id="chatList" class="chat-list"></nav>
+      <div class="side-foot">
+        <div class="connection"><span id="connectionDot" class="dot"></span><span id="connectionText">Connecting…</span></div>
+        <div class="foot-btns">
+          <button id="themeBtn" class="icon-btn" title="Switch light or dark mode" aria-label="Switch theme"></button>
+          <button id="openSettings" class="icon-btn" type="button" title="Settings" aria-label="Settings"><span data-icon="gear"></span></button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="top-left">
+        <button id="sidebarOpen" class="icon-btn" title="Show sidebar (Ctrl+B)" aria-label="Show sidebar"><span data-icon="sidebar"></span></button>
+        <button id="newChatTop" class="icon-btn" title="New chat" aria-label="New chat"><span data-icon="plus"></span></button>
+      </div>
+      <div id="chatTitle" class="chat-title"></div>
+      <div class="top-right">
+        <button id="tempChat" class="icon-btn temp-toggle" type="button" title="Temporary chat" aria-label="Temporary chat" aria-pressed="false"><span data-icon="ghost"></span></button>
+      </div>
+    </header>
+
+    <section id="conversation" class="conversation empty">
+        <div id="welcome" class="welcome">
+          <h1 id="greeting">What can I help you with?</h1>
+        </div>
+        <div id="messages" class="thread"></div>
+        <div id="queue" class="queue" aria-live="polite"></div>
+</section>
+
+    <footer class="composer-area">
+      <div id="modelRequiredNotice" class="model-required" role="status" aria-live="polite" hidden>
+        <span class="model-required-icon" aria-hidden="true"><span data-icon="info"></span></span>
+        <span class="model-required-copy"><strong>Start your model to begin</strong><span id="modelRequiredText">Select Start next to the model name before sending a prompt.</span></span>
+      </div>
+      <button id="scrollDown" class="scroll-btn" title="Jump to latest" aria-label="Jump to latest" hidden><span data-icon="arrowDown"></span></button>
+      <form id="chatForm" class="composer">
+        <div id="attachments" class="attachments" hidden></div>
+        <textarea id="promptInput" rows="1" placeholder="Message the model… (drop or paste files here)" autocomplete="off" aria-label="Message"></textarea>
+        <div class="composer-row">
+          <label class="attach-btn" title="Attach files" aria-label="Attach files">
+            <span data-icon="paperclip"></span>
+            <input id="fileInput" type="file" multiple hidden
+                   accept="image/*,.txt,.md,.markdown,.py,.js,.ts,.jsx,.tsx,.css,.html,.json,.csv,.yaml,.yml,.sh,.toml,.ini,.log,.c,.h,.cpp,.rs,.go,.java,.rb,.php,.sql">
+          </label>
+          <div class="model-group">
+            <button id="modelBtn" type="button" class="model-btn" title="Choose model" aria-haspopup="menu">
+              <span id="modelStatus" class="status-dot" title="Not loaded"></span><span id="modelLabel">Loading models…</span><span data-icon="chevronUp"></span>
+            </button>
+            <div id="modelCtl" class="model-ctl" hidden>
+              <button id="modelPowerBtn" type="button" class="ctl-btn model-power" title="Start model" aria-label="Start model"><span data-icon="power"></span><span id="modelPowerLabel">Start</span></button>
+            </div>
+            <button id="generationBtn" type="button" class="icon-btn generation-btn" title="Generation parameters" aria-label="Generation parameters" aria-expanded="false"><span data-icon="sliders"></span></button>
+            <button id="exportBtn" type="button" class="icon-btn" title="Export this chat" aria-label="Export this chat"><span data-icon="download"></span></button>
+            <div id="generationPanel" class="generation-panel" hidden>
+              <div class="generation-title">Model settings</div>
+<div class="field-row"><label class="field"><span class="field-label">Temperature</span><input id="genTemp" type="number" min="0" max="2" step="0.1" placeholder="Default"></label><label class="field"><span class="field-label">Top P</span><input id="genTopP" type="number" min="0" max="1" step="0.05" placeholder="Default"></label></div>
+<div class="field-row"><label class="field"><span class="field-label">Context length</span><input id="genCtx" type="number" min="256" step="256" placeholder="Default"></label><label class="field"><span class="field-label">Max reply tokens</span><input id="genMax" type="number" min="-2" step="64" placeholder="Default"></label></div>
+<label class="field"><span class="field-label">Thinking</span><select id="genThink"><option value="">Model default</option><option value="true">Enabled</option><option value="false">Disabled</option><option value="low">Low reasoning</option><option value="medium">Medium reasoning</option><option value="high">High reasoning</option><option value="max">Maximum reasoning</option></select></label>
+<p class="hint">Empty fields use the model’s defaults. Restart the model after changing context length.</p>
+            </div>
+          </div>
+          <button id="sendButton" type="submit" class="send-btn" title="Send message" aria-label="Send message" disabled></button>
+        </div>
+      </form>
+      <p class="disclaimer">Responses can be inaccurate. Check anything important.</p>
+    </footer>
+  </main>
+</div>
+
+<div id="auth" class="auth" hidden>
+  <form id="authForm" class="auth-card">
+    <h1 id="authTitle">Welcome</h1>
+    <p id="authText" class="auth-text"></p>
+    <label class="field"><span class="field-label">Username</span><input id="authUser" autocomplete="username" maxlength="32" required></label>
+    <label class="field"><span class="field-label">Password</span><input id="authPass" type="password" autocomplete="current-password" required></label>
+    <label class="field" id="authConfirmRow" hidden><span class="field-label">Confirm password</span><input id="authPass2" type="password" autocomplete="new-password"></label>
+    <div id="authError" class="auth-error" role="alert" hidden></div>
+    <button id="authSubmit" type="submit" class="auth-btn">Continue</button>
+  </form>
+</div>
+
+<div id="hub" class="hub" hidden role="dialog" aria-label="Models" aria-modal="true">
+  <header class="hub-top">
+    <div class="hub-brand"><span data-icon="download"></span><strong>Models</strong></div>
+    <div class="seg" role="tablist">
+      <button id="hubTabDiscover" class="seg-btn active" role="tab" aria-selected="true">Discover</button>
+      <button id="hubTabInstalled" class="seg-btn" role="tab" aria-selected="false">Installed <span id="hubInstalledCount" class="seg-count"></span></button>
+    </div>
+    <span class="grow"></span>
+    <button id="hubRefresh" class="btn small" title="Reload the model list">Refresh</button>
+    <button id="hubClose" class="icon-btn" title="Close (Esc)" aria-label="Close"><span data-icon="close"></span></button>
+  </header>
+  <div class="hub-body">
+    <section id="hubDiscover" class="hub-pane">
+      <div class="hub-tools">
+        <label class="search hub-search"><span data-icon="search"></span><input id="hubSearch" type="search" placeholder="Search models" autocomplete="off" aria-label="Search models"></label>
+        <div id="hubChips" class="chips" role="group" aria-label="Filter by capability">
+          <button class="chip active" data-cap="all">All</button><button class="chip" data-cap="tools">Tools</button><button class="chip" data-cap="vision">Vision</button>
+          <button class="chip" data-cap="thinking">Thinking</button><button class="chip" data-cap="code">Code</button><button class="chip" data-cap="embedding">Embedding</button>
+        </div>
+        <select id="hubSort" aria-label="Sort"><option value="popular">Popular</option><option value="name">A to Z</option></select>
+      </div>
+      <form id="hubPullForm" class="hub-pull">
+        <input id="hubPullName" placeholder="Download by name, e.g. llama3.2:3b or hf.co/user/repo" autocomplete="off" spellcheck="false" aria-label="Model name to download">
+        <button type="submit" class="btn primary">Download</button>
+      </form>
+      <div id="hubSource" class="hub-source"></div>
+      <div id="hubActive" class="hub-active"></div>
+      <div id="hubGrid" class="hub-grid"></div>
+      <div class="hub-more"><button id="hubMore" class="btn" hidden>Show more</button></div>
+    </section>
+    <section id="hubInstalledPane" class="hub-pane" hidden>
+      <div id="hubInstalled" class="hub-installed"></div>
+    </section>
+  </div>
+</div>
+
+<dialog id="exportDialog" class="dialog export-dialog" aria-labelledby="exportHeading">
+  <form id="exportForm" method="dialog">
+    <div class="dialog-head">
+      <h2 id="exportHeading">Export chat</h2>
+      <button type="button" id="exportClose" class="icon-btn" aria-label="Close"><span data-icon="close"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field"><span class="field-label">Format</span>
+        <div id="exportFormats" class="fmt-grid" role="radiogroup" aria-label="Export format"></div>
+        <p id="exportFmtDesc" class="hint"></p>
+      </div>
+      <label class="field"><span class="field-label">Document title</span><input id="exportTitle" maxlength="120" autocomplete="off"></label>
+      <div class="export-opts">
+        <label class="field" id="optPageRow"><span class="field-label">Page size</span>
+          <select id="exportPage"><option value="a4">A4</option><option value="letter">US Letter</option></select></label>
+        <label class="check-row" id="optCoverRow"><input type="checkbox" id="exportCover"> Title block with model and date</label>
+        <label class="check-row" id="optThinkingRow"><input type="checkbox" id="exportThinking"> Include the model&rsquo;s thought process</label>
+        <label class="check-row" id="optFilesRow"><input type="checkbox" id="exportFiles"> Include the contents of attached files</label>
+      </div>
+      <div class="btn-row export-actions">
+        <button type="button" id="exportCopy" class="btn">Copy as Markdown</button>
+        <button type="button" id="exportPrint" class="btn" title="Open the browser print window instead" hidden>Print instead</button>
+        <span class="grow"></span>
+        <button type="button" id="exportCancel" class="btn">Cancel</button>
+        <button type="submit" id="exportGo" class="btn primary">Export</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirmDialog" class="dialog confirm-dialog" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+  <form method="dialog">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText"></p>
+    <div class="btn-row"><button class="btn" value="" autofocus>Cancel</button><button id="confirmOk" class="btn danger" value="ok"></button></div>
+  </form>
+</dialog>
+
+<div id="menu" class="menu" role="menu" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<dialog id="folderDialog" class="dialog folder-dialog">
+  <form id="folderForm">
+    <div class="dialog-head"><h2 id="folderDialogTitle">New folder</h2><button type="button" id="folderDialogClose" class="icon-btn" aria-label="Close"><span data-icon="close"></span></button></div>
+    <div class="dialog-body">
+      <label class="field"><span class="field-label">Folder name</span><input id="folderName" maxlength="48" placeholder="e.g. Networking labs" required></label>
+      <div class="btn-row folder-dialog-actions"><button type="button" id="folderCancel" class="btn">Cancel</button><button type="submit" class="btn primary">Save folder</button></div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="resourcesDialog" class="dialog resources-dialog" aria-labelledby="resourcesTitle">
+  <div class="resources-head">
+    <div class="resources-heading">
+      <span class="resources-mark"><span data-icon="activity"></span></span>
+      <div><h2 id="resourcesTitle">System resources</h2><p>Live host and Ollama usage</p></div>
+    </div>
+    <div class="resources-head-actions">
+      <span id="resourcesUpdated" class="resources-updated">Waiting for metrics</span>
+      <button id="resourcesRefresh" class="icon-btn" type="button" title="Refresh metrics" aria-label="Refresh metrics"><span data-icon="refresh"></span></button>
+      <button id="resourcesClose" class="icon-btn" type="button" title="Close" aria-label="Close resources"><span data-icon="close"></span></button>
+    </div>
+  </div>
+  <div class="resources-body">
+    <div id="resourcesError" class="resources-error" hidden></div>
+    <div class="resource-grid">
+      <section class="resource-card">
+        <div class="resource-card-top"><span class="resource-label">CPU utilization</span><span class="resource-symbol" data-icon="cpu"></span></div>
+        <div class="resource-value"><strong id="resourceCpu">—</strong><span>system-wide</span></div>
+        <div class="resource-track"><i id="resourceCpuBar"></i></div>
+        <div class="resource-foot"><span>Load average</span><strong id="resourceLoad">—</strong></div>
+      </section>
+      <section class="resource-card">
+        <div class="resource-card-top"><span class="resource-label">Memory</span><span class="resource-symbol" data-icon="memory"></span></div>
+        <div class="resource-value"><strong id="resourceMemory">—</strong><span id="resourceMemoryTotal">— total</span></div>
+        <div class="resource-track"><i id="resourceMemoryBar"></i></div>
+        <div class="resource-foot"><span id="resourceMemoryUsed">Used —</span><span id="resourceMemoryFree">Available —</span></div>
+      </section>
+      <section class="resource-card">
+        <div class="resource-card-top"><span class="resource-label">Swap</span><span class="resource-symbol" data-icon="layers"></span></div>
+        <div class="resource-value"><strong id="resourceSwap">—</strong><span id="resourceSwapTotal">— total</span></div>
+        <div class="resource-track"><i id="resourceSwapBar"></i></div>
+        <div class="resource-foot"><span id="resourceSwapUsed">Used —</span><span id="resourceSwapFree">Free —</span></div>
+      </section>
+      <section class="resource-card">
+        <div class="resource-card-top"><span class="resource-label">Disk · application volume</span><span class="resource-symbol" data-icon="hard-drive"></span></div>
+        <div class="resource-value"><strong id="resourceDisk">—</strong><span id="resourceDiskTotal">— total</span></div>
+        <div class="resource-track"><i id="resourceDiskBar"></i></div>
+        <div class="resource-foot"><span id="resourceDiskUsed">Used —</span><span id="resourceDiskFree">Free —</span></div>
+      </section>
+    </div>
+    <section class="resource-section">
+      <div class="resource-section-head"><div><h3>Ollama runtime</h3><p>Models currently resident in memory</p></div><span id="ollamaStatus" class="runtime-status"><i></i>Checking</span></div>
+      <div id="resourceModels" class="resource-models"><div class="resource-empty">Waiting for Ollama metrics…</div></div>
+    </section>
+    <div class="resources-meta"><span>System uptime <strong id="resourceUptime">—</strong></span><span>Metrics refresh every 3 seconds while this panel is open</span></div>
+  </div>
+</dialog>
+
+<dialog id="settings" class="dialog">
+  <form method="dialog" class="dialog-head">
+    <h2>Settings</h2>
+    <button class="icon-btn" aria-label="Close settings"><span data-icon="close"></span></button>
+  </form>
+  <div class="dialog-body">
+    <div class="field-row">
+      <label class="field">
+        <span class="field-label">Theme</span>
+        <select id="setTheme">
+          <option value="system">Match system</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Text size</span>
+        <select id="setFont">
+          <option value="small">Small</option>
+          <option value="medium">Medium</option>
+          <option value="large">Large</option>
+        </select>
+      </label>
+    </div>
+    <label class="field">
+      <span class="field-label">System prompt</span>
+      <textarea id="setSystem" rows="4" placeholder="Optional instructions sent at the start of every chat"></textarea>
+    </label>
+    <div class="field">
+      <span class="field-label">Account · <span id="accUser"></span></span>
+      <div class="btn-row">
+        <button type="button" id="changePwBtn" class="btn">Change password</button>
+        <button type="button" id="logoutBtn" class="btn">Sign out</button>
+      </div>
+      <div id="pwForm" class="pw-form" hidden>
+        <input id="pwCur" type="password" placeholder="Current password" autocomplete="current-password">
+        <input id="pwNew" type="password" placeholder="New password (8+ characters)" autocomplete="new-password">
+        <button type="button" id="pwSave" class="btn">Save password</button>
+      </div>
+    </div>
+    <div class="field" id="usersSection" hidden>
+      <span class="field-label">Users</span>
+      <ul id="userList" class="user-list"></ul>
+      <div class="user-add">
+        <input id="newUserName" placeholder="New username" autocomplete="off" maxlength="32" aria-label="New username">
+        <input id="newUserPass" type="password" placeholder="Password (8+ characters)" autocomplete="new-password" aria-label="New user password">
+        <button type="button" id="addUserBtn" class="btn">Add user</button>
+      </div>
+      <p class="hint">Each user signs in with their own username and password and has a private chat history. Removing a user keeps their history folder on disk.</p>
+    </div>
+    <div class="field">
+      <span class="field-label">Your chats</span>
+      <div class="btn-row">
+        <button type="button" id="exportAll" class="btn">Export all</button>
+        <button type="button" id="deleteAll" class="btn danger">Delete all</button>
+      </div>
+    </div>
+    <div class="field">
+      <span class="field-label">Shortcuts</span>
+      <dl class="keys">
+        <dt>Enter</dt><dd>Send message</dd>
+        <dt>Shift + Enter</dt><dd>New line</dd>
+        <dt>Ctrl + B</dt><dd>Show or hide sidebar</dd>
+        <dt>Esc</dt><dd>Stop generating</dd>
+        <dt>/</dt><dd>Focus the message box</dd>
+        <dt>Ctrl + K</dt><dd>Search chats</dd>
+        <dt>Ctrl + Shift + O</dt><dd>New chat</dd>
+      </dl>
+    </div>
+  </div>
+</dialog>
+
+<script src="/static/app.js"></script>
+<script src="/static/models.js"></script>
+<script src="/static/markdown.js"></script>
+<script src="/static/export.js"></script>
+</body>
+</html>
